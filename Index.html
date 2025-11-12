@@ -1,0 +1,185 @@
+from flask import Flask, render_template, request, jsonify
+import json, os, random, requests, time
+
+app = Flask(__name__)
+DATA_FILE = "data.json"
+
+# তোমার Telegram Bot Token এখানে বসাও
+BOT_TOKEN = "7615458433:AAHCqQVvxEq3CUkXFKvjFO52law6P3-69ic"
+
+# ✅ তোমার দেওয়া ৩টা এড নেটওয়ার্ক লিংক:
+AD_LINKS = {
+    "monetag": [
+        "https://otieu.com/4/10150168",
+        "https://otieu.com/4/10150178",
+        "https://otieu.com/4/10150179"
+    ],
+    "adsterra": [
+        "https://www.effectivegatecpm.com/zwxz3h4er9?key=ec0a2c209257d6ded0541cc43b934056",
+        "https://www.effectivegatecpm.com/ymehj25w71?key=eeb2838dc89c7a7367e575755c786095",
+        "https://www.effectivegatecpm.com/wctesua7e?key=d15c3534cb410204825f75c277b9db50",
+        "https://www.effectivegatecpm.com/eux1r7yb?key=4530095e7eeb5368a4a253d94e76be24"
+    ],
+    "adexra": [
+        "https://adexora.my.id/dl/90Lla82veMr8",
+        "https://adexora.my.id/dl/VKMJtNZiL9ueB1S",
+        "https://adexora.my.id/dl/8rRD9bsX3z6",
+        "https://adexora.my.id/dl/HqlZKSvjmpw"
+    ]
+}
+
+def load_data():
+    if not os.path.exists(DATA_FILE):
+        return {"users": {}, "views": []}
+    with open(DATA_FILE, "r") as f:
+        return json.load(f)
+
+def save_data(data):
+    with open(DATA_FILE, "w") as f:
+        json.dump(data, f, indent=2)
+
+@app.route("/")
+def home():
+    return render_template("index.html")
+
+@app.route("/get_ads")
+def get_ads():
+    # ৩টা নেটওয়ার্ক থেকে র‍্যান্ডমভাবে ১টা লিংক বেছে নেওয়া
+    network = random.choice(list(AD_LINKS.keys()))
+    link = random.choice(AD_LINKS[network])
+    return jsonify({"network": network, "link": link})
+
+@app.route("/ad_view", methods=["POST"])
+def ad_view():
+    payload = request.get_json()
+    user_id = str(payload.get("user_id"))
+    db = load_data()
+
+    if not user_id or user_id not in db["users"]:
+        return jsonify({"ok": False, "error": "invalid_user"})
+
+    # প্রতি ভিউতে 1 পয়েন্ট
+    db["users"][user_id]["balance"] += 1
+    db["views"].append({"user_id": user_id, "ts": time.time()})
+    save_data(db)
+    return jsonify({"ok": True, "balance": db["users"][user_id]["balance"]})
+
+@app.route("/bot", methods=["POST"])
+def bot_webhook():
+    data = request.get_json()
+    if not data or "message" not in data:
+        return "ok"
+
+    msg = data["message"]
+    chat_id = msg["chat"]["id"]
+    text = msg.get("text", "")
+    db = load_data()
+
+    if str(chat_id) not in db["users"]:
+        db["users"][str(chat_id)] = {"balance": 0}
+        save_data(db)
+
+    if text == "/start":
+        send_msg(chat_id, "👋 স্বাগতম!\n'earn' লিখে অ্যাড দেখুন ও ইনকাম করুন।")
+    elif text.lower() == "earn":
+        site = request.url_root[:-1]
+        send_msg(chat_id, f"🪙 এখানে ক্লিক করুন অ্যাড দেখার জন্য:\n{site}/")
+    elif text.lower() == "balance":
+        send_msg(chat_id, f"💰 আপনার ব্যালান্স: {db['users'][str(chat_id)]['balance']} পয়েন্ট")
+    else:
+        send_msg(chat_id, "কমান্ডসমূহ:\n/start\nEarn\nBalance")
+    return "ok"
+
+def send_msg(chat_id, text):
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    requests.post(url, json={"chat_id": chat_id, "text": text})
+
+@app.route("/admin", methods=["GET", "POST"])
+def admin():
+    db = load_data()
+    if request.method == "POST":
+        uid = request.form.get("user_id")
+        amount = int(request.form.get("amount", 0))
+        if uid in db["users"]:
+            db["users"][uid]["balance"] += amount
+            save_data(db)
+    return render_template("admin.html", users=db["users"])
+
+if __name__ == "__main__":
+    app.run(debug=True)
+    Flask==3.0.3
+requests==2.32.3
+{
+  "users": {},
+  "views": []
+}
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Earn by Watching Ads</title>
+  <style>
+    body {font-family: Arial; background:#fffaf0; text-align:center;}
+    .btn {background:#ff6f00;color:#fff;border:none;padding:10px 20px;border-radius:8px;margin:10px;cursor:pointer;}
+  </style>
+</head>
+<body>
+  <h2>💰 Earn Coins by Watching Ads</h2>
+  <input id="uid" placeholder="Enter your Telegram user ID"><br>
+  <button class="btn" onclick="showAd()">🎯 Show Random Ad</button>
+
+  <div id="ad-area" style="margin-top:20px;"></div>
+
+  <script>
+    async function showAd(){
+      const uid = document.getElementById("uid").value.trim();
+      if(!uid){ alert("User ID দিন"); return; }
+
+      const res = await fetch("/get_ads");
+      const data = await res.json();
+      const area = document.getElementById("ad-area");
+
+      area.innerHTML = `
+        <h3>🔹 Network: ${data.network}</h3>
+        <a href="${data.link}" target="_blank">Click to view Ad</a><br><br>
+        <button class="btn" onclick="claim('${uid}', '${data.link}')">✅ I viewed the Ad</button>
+      `;
+    }
+
+    async function claim(uid, link){
+      const res = await fetch("/ad_view", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({user_id: uid, ad_url: link})
+      });
+      const data = await res.json();
+      if(data.ok){
+        alert("✔️ 1 point added! Total: " + data.balance);
+      }else{
+        alert("Error: " + data.error);
+      }
+    }
+  </script>
+</body>
+</html>
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>Admin Panel</title></head>
+<body>
+  <h2>👑 Admin Panel</h2>
+  <form method="post">
+    <input type="text" name="user_id" placeholder="User ID" required>
+    <input type="number" name="amount" placeholder="Add Balance" required>
+    <button type="submit">Add</button>
+  </form>
+
+  <h3>All Users</h3>
+  <table border="1" cellpadding="5">
+    <tr><th>User</th><th>Balance</th></tr>
+    {% for uid, u in users.items() %}
+      <tr><td>{{uid}}</td><td>{{u.balance}}</td></tr>
+    {% endfor %}
+  </table>
+</body>
+</html>
